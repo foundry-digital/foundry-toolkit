@@ -82,6 +82,11 @@ abstract class UpdateSupport extends TestCase {
 		SiteManager_Agent::$upgrader_factory     = function ( string $type, Automatic_Upgrader_Skin $skin ) {
 			$this->upgrader = new SM_Test_Upgrader( $skin );
 			$skin->messages = array( 'Downloading update from https://example.test/gf.zip?key=SECRET', 'Unpacking the update...', 'Plugin updated successfully.' );
+			// As WordPress's upgraders do: install the version on offer, so
+			// the agent's check that the version moved (P36 step 4) passes.
+			$this->upgrader->on_upgrade = function ( $what ) use ( $type ) {
+				$this->install_offered( $type, $what );
+			};
 			return $this->upgrader;
 		};
 
@@ -179,6 +184,33 @@ abstract class UpdateSupport extends TestCase {
 			rmdir( $path );
 		} elseif ( is_file( $path ) ) {
 			unlink( $path );
+		}
+	}
+
+	/**
+	 * Install the version WordPress offers: for each plugin or theme named,
+	 * or for core, the offer passed.
+	 *
+	 * @param string $type Plugin, theme or core.
+	 * @param mixed  $what A plugin file, theme slug, a list of them, or core's offer.
+	 */
+	protected function install_offered( string $type, $what ): void {
+		if ( 'core' === $type && is_object( $what ) && isset( $what->version ) ) {
+			$this->core_version = (string) $what->version;
+			return;
+		}
+		$key = 'plugin' === $type ? 'update_plugins' : 'update_themes';
+		foreach ( (array) $what as $item ) {
+			if ( ! is_string( $item ) || ! isset( $this->site_transients[ $key ]->response[ $item ] ) ) {
+				continue;
+			}
+			$offer   = $this->site_transients[ $key ]->response[ $item ];
+			$version = (string) ( is_object( $offer ) ? $offer->new_version : $offer['new_version'] );
+			if ( 'plugin' === $type ) {
+				$this->write_plugin( $item, $version );
+			} elseif ( 'theme' === $type ) {
+				$this->write_theme( $item, $version );
+			}
 		}
 	}
 

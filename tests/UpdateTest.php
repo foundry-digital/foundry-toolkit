@@ -499,6 +499,25 @@ final class UpdateTest extends UpdateSupport {
 		$this->assertSame( '1.5.0', $data['to_version'] );
 	}
 
+	/** P36 step 4 (1.22.0): a single update that changes nothing is a failure. */
+	public function test_unchanged_version_is_a_failure(): void {
+		SiteManager_Agent::$upgrader_factory = function ( string $type, Automatic_Upgrader_Skin $skin ) {
+			$this->upgrader = new SM_Test_Upgrader( $skin );
+			return $this->upgrader;
+		};
+		$res                                 = SiteManager_Agent::update(
+			$this->post(
+				'update',
+				array(
+					'type'             => 'theme',
+					'item'             => 'achk27',
+					'expected_version' => '1.5.0',
+				)
+			)
+		);
+		$this->assertSame( 'sm_upgrade_failed', $this->code( $res ) );
+	}
+
 	/** P32, S2 (1.16.0, ADR 0037): the write routes exist on every site, with no wp-config line. */
 	public function test_write_routes_need_no_opt_in(): void {
 		$routes = array();

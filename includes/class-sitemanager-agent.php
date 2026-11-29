@@ -922,6 +922,25 @@ final class SiteManager_Agent {
 	}
 
 	/**
+	 * Why an update the upgrader called a success did not happen, or ''
+	 * (P36 step 4): a plugin, theme or core still at the version it started
+	 * from, when WordPress offered another. Translations have no version.
+	 *
+	 * @param string $type     Type.
+	 * @param string $item     Item.
+	 * @param string $from     Version before.
+	 * @param string $now      Version after.
+	 * @param string $expected The version WordPress offered.
+	 * @return string
+	 */
+	private static function unchanged( $type, $item, $from, $now, $expected ) {
+		if ( 'translation' === $type || '' === $from || $now !== $from || $now === $expected ) {
+			return '';
+		}
+		return 'WordPress said the update worked, but ' . $item . ' is still at ' . $now . ', not ' . $expected . '.';
+	}
+
+	/**
 	 * The version installed on disk, read from file headers (P36 step 4).
 	 *
 	 * @param string $type Type.
@@ -941,7 +960,9 @@ final class SiteManager_Agent {
 			return isset( $data['Version'] ) ? (string) $data['Version'] : '';
 		}
 		if ( 'theme' === $type ) {
-			wp_clean_themes_cache();
+			// False keeps WordPress's list of theme updates: by default this
+			// call deletes it, and Theme_Upgrader then finds nothing to do.
+			wp_clean_themes_cache( false );
 			$theme = wp_get_theme( $item );
 			return is_object( $theme ) && method_exists( $theme, 'get' ) ? (string) $theme->get( 'Version' ) : '';
 		}
@@ -1196,9 +1217,10 @@ final class SiteManager_Agent {
 				$messages[]  = 'Could not switch the plugin back on: ' . $reactivated->get_error_message();
 				$reactivated = false;
 			}
-			$duration = (int) round( ( microtime( true ) - $started ) * 1000 );
-			if ( $result instanceof WP_Error || false === $result || null === $result ) {
-				$error = $result instanceof WP_Error ? $result->get_error_message() : 'The upgrader reported failure.';
+			$duration  = (int) round( ( microtime( true ) - $started ) * 1000 );
+			$unchanged = self::unchanged( $type, $item, $from, $now, $expected );
+			if ( $result instanceof WP_Error || false === $result || null === $result || '' !== $unchanged ) {
+				$error = $result instanceof WP_Error ? $result->get_error_message() : ( '' !== $unchanged ? $unchanged : 'The upgrader reported failure.' );
 				return self::fail(
 					'sm_upgrade_failed',
 					$error,
@@ -1657,9 +1679,10 @@ final class SiteManager_Agent {
 	 * @return array<string, mixed>
 	 */
 	private static function group_result( $w, $from, $r, $messages, $reactivated ) {
-		$now = self::installed_version( $w['type'], $w['item'] );
-		if ( $r instanceof WP_Error || false === $r || null === $r ) {
-			$error = $r instanceof WP_Error ? $r->get_error_message() : 'The upgrader reported failure.';
+		$now       = self::installed_version( $w['type'], $w['item'] );
+		$unchanged = self::unchanged( $w['type'], $w['item'], $from, $now, $w['expected'] );
+		if ( $r instanceof WP_Error || false === $r || null === $r || '' !== $unchanged ) {
+			$error = $r instanceof WP_Error ? $r->get_error_message() : ( '' !== $unchanged ? $unchanged : 'The upgrader reported failure.' );
 			return self::batch_result(
 				$w,
 				array(

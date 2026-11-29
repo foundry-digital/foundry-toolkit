@@ -24,11 +24,24 @@ final class BatchUpdateTest extends UpdateSupport {
 	/** @var int */
 	private $cache_runs = 0;
 
+	/** @var bool Whether the theme upgrader writes the new version. */
+	private $theme_writes = true;
+
 	protected function setUp(): void {
 		parent::setUp();
-		$this->upgraders                          = array();
-		$this->checks                             = array();
-		$this->cache_runs                         = 0;
+		$this->upgraders    = array();
+		$this->checks       = array();
+		$this->cache_runs   = 0;
+		$this->theme_writes = true;
+		// As WordPress does: clearing the themes cache drops the update list
+		// too unless told not to.
+		Functions\when( 'wp_clean_themes_cache' )->alias(
+			function ( bool $clear_update_cache = true ): void {
+				if ( $clear_update_cache ) {
+					unset( $this->site_transients['update_themes'] );
+				}
+			}
+		);
 		$this->plugins['wp-rocket/wp-rocket.php'] = array(
 			'Name'    => 'WP Rocket',
 			'Version' => '3.18',
@@ -45,7 +58,9 @@ final class BatchUpdateTest extends UpdateSupport {
 					if ( 'plugin' === $type && is_string( $item ) ) {
 						$this->write_plugin( $item, (string) $this->site_transients['update_plugins']->response[ $item ]->new_version );
 					}
-					if ( 'theme' === $type && is_string( $item ) ) {
+					// As Theme_Upgrader does: a theme missing from WordPress's
+					// list is "at the latest version" and left alone.
+					if ( 'theme' === $type && is_string( $item ) && isset( $this->site_transients['update_themes']->response[ $item ] ) && $this->theme_writes ) {
 						$this->write_theme( $item, '1.5.0' );
 					}
 				}
@@ -105,6 +120,33 @@ final class BatchUpdateTest extends UpdateSupport {
 			$out['expected_version'] = $expected;
 		}
 		return $out;
+	}
+
+	/**
+	 * P36 step 4 (1.22.0): reading the theme's version before the upgrade
+	 * must not drop WordPress's update list, or Theme_Upgrader finds nothing
+	 * to do and the theme stays where it was (Hello Elementor, 2026-11-28).
+	 */
+	public function test_theme_update_keeps_wordpress_update_list(): void {
+		$data = $this->run_batch( array( self::item( 'theme', 'achk27', '1.5.0' ) ) );
+		$this->assertTrue( $data['items'][0]['ok'], (string) $data['items'][0]['message'] );
+		$this->assertSame( '1.4.0', $data['items'][0]['from_version'] );
+		$this->assertSame( '1.5.0', $data['items'][0]['to_version'] );
+	}
+
+	/**
+	 * P36 step 4 (1.22.0): an upgrader that reports success but leaves the
+	 * version where it was is a failure, never a success.
+	 */
+	public function test_unchanged_version_is_a_failure(): void {
+		$this->theme_writes = false;
+		$data               = $this->run_batch( array( self::item( 'theme', 'achk27', '1.5.0' ) ) );
+		$this->assertFalse( $data['ok'] );
+		$item = $data['items'][0];
+		$this->assertFalse( $item['ok'] );
+		$this->assertSame( 'sm_upgrade_failed', $item['code'] );
+		$this->assertSame( '1.4.0', $item['to_version'] );
+		$this->assertStringContainsString( 'still at 1.4.0', $item['message'] );
 	}
 
 	public function test_one_bulk_upgrade_per_type_and_one_answer(): void {
@@ -172,6 +214,7 @@ final class BatchUpdateTest extends UpdateSupport {
 			$u                 = new SM_Test_Upgrader( $skin );
 			$skin->messages    = array( 'Your license key is not valid for this site (403).' );
 			$u->per_item       = array( 'gravityforms/gravityforms.php' => new WP_Error( 'download_failed', 'Download failed. Forbidden' ) );
+			$u->on_upgrade     = fn() => $this->install_offered( 'plugin', 'wp-rocket/wp-rocket.php' );
 			$this->upgraders[] = $u;
 			return $u;
 		};
