@@ -42,6 +42,8 @@
       "properties": {
         "version": { "$ref": "#/$defs/version" },
         "memory_limit": { "type": "string", "pattern": "^-?[0-9]+[KMGkmg]?$" },
+        "openssl": { "type": ["string", "null"], "maxLength": 64, "description": "Optional (P26, ADR 0044). PHP's OPENSSL_VERSION_TEXT; null when the openssl extension is not loaded." },
+        "curl_ssl": { "type": ["string", "null"], "maxLength": 64, "description": "Optional (P26, ADR 0044). curl_version()['ssl_version']; null when the curl extension is not loaded." },
         "extensions": {
           "type": "object",
           "required": ["sodium", "imagick", "gd", "curl", "zip"],
