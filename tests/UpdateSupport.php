@@ -19,6 +19,9 @@ use PHPUnit\Framework\TestCase;
  */
 abstract class UpdateSupport extends TestCase {
 
+	/** @var string[] The update list rebuilds WordPress was asked for, in order. */
+	protected $offer_checks = array();
+
 	/** @var array<string, mixed> */
 	protected $transients = array();
 	/** @var array<string, mixed> */
@@ -142,6 +145,14 @@ abstract class UpdateSupport extends TestCase {
 			}
 		);
 		Functions\when( 'wp_clean_themes_cache' )->justReturn( null );
+		$this->offer_checks = array();
+		foreach ( array( 'wp_update_plugins', 'wp_update_themes' ) as $fn ) {
+			Functions\when( $fn )->alias(
+				function () use ( $fn ): void {
+					$this->offer_checks[] = $fn;
+				}
+			);
+		}
 		Functions\when( 'get_core_updates' )->justReturn(
 			array(
 				(object) array(

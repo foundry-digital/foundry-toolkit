@@ -262,6 +262,7 @@ final class UpdateTest extends UpdateSupport {
 		);
 		$this->assertInstanceOf( WP_REST_Response::class, $res, $this->code( $res ) );
 		$this->assertSame( array( 'bulk_upgrade' ), $this->upgrader->methods );
+		$this->assertSame( array( 'wp_update_plugins', 'wp_update_themes' ), $this->offer_checks, 'P36c: the update lists are rebuilt after the upgrade' );
 		$this->assertSame( array(), $this->activations, 'nothing was switched off, so nothing is switched back on' );
 		$this->assertFalse( $res->get_data()['reactivated'] );
 	}

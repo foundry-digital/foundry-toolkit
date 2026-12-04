@@ -167,11 +167,58 @@ final class BatchUpdateTest extends UpdateSupport {
 		$this->assertSame( array( '2.9.13', '3.19', '1.5.0' ), array_column( $data['items'], 'to_version' ) );
 		$this->assertSame( array( true, true, true ), array_column( $data['items'], 'ok' ) );
 		$this->assertSame( array( 'protocol' => 1 ), $data['report'], 'a fresh report, so the app need not fetch one' );
-		$this->assertSame( array(), $this->checks, 'everything was on WordPress\'s list, so no update check' );
+		$this->assertSame( array( 'wp_update_plugins', 'wp_update_themes' ), $this->checks, 'everything was on WordPress\'s list, so the only checks are the rebuild after the upgrades (P36c)' );
 		$this->assertSame( 1, $this->cache_runs, 'caches cleared once for the whole request' );
 		$this->assertNotContains( 'SECRET', array_map( 'strval', $data['messages'] ) );
 		$this->assertStringNotContainsString( 'SECRET', (string) wp_json_encode_test( $data ) );
 		$this->assertArrayHasKey( 'duration_ms', $data );
+	}
+
+	/**
+	 * P36c (1.22.1): the upgrader throws away WordPress's update lists and,
+	 * outside wp-admin, nothing rebuilds them, so the report said every other
+	 * pending update on the site was gone (ama-portals, 2026-12-04). The
+	 * lists are rebuilt before the report is built.
+	 */
+	public function test_update_lists_are_rebuilt_before_the_report(): void {
+		$this->plugins['ama-portals/ama-portals.php']                                     = array(
+			'Name'    => 'AMA Portals',
+			'Version' => '2.73.3',
+		);
+		$this->site_transients['update_plugins']->response['ama-portals/ama-portals.php'] = (object) array( 'new_version' => '2.74.0' );
+		$upgraded                            = SiteManager_Agent::$upgrader_factory;
+		SiteManager_Agent::$upgrader_factory = function ( string $type, Automatic_Upgrader_Skin $skin ) use ( $upgraded ) {
+			$u             = $upgraded( $type, $skin );
+			$write         = $u->on_upgrade;
+			$u->on_upgrade = function ( $what ) use ( $write ): void {
+				$write( $what );
+				// As Plugin_Upgrader::bulk_upgrade ends: wp_clean_plugins_cache().
+				unset( $this->site_transients['update_plugins'] );
+			};
+			return $u;
+		};
+		Functions\when( 'wp_update_plugins' )->alias(
+			function (): void {
+				$this->checks[]                          = 'wp_update_plugins';
+				$this->site_transients['update_plugins'] = (object) array(
+					'response' => array( 'ama-portals/ama-portals.php' => (object) array( 'new_version' => '2.74.0' ) ),
+				);
+			}
+		);
+		SiteManager_Agent::$report_factory = fn() => array(
+			'offers' => array_keys( isset( $this->site_transients['update_plugins'] ) ? $this->site_transients['update_plugins']->response : array() ),
+		);
+		$data                              = $this->run_batch( array( self::item( 'plugin', 'gravityforms/gravityforms.php', '2.9.13' ) ) );
+		$this->assertTrue( $data['ok'] );
+		$this->assertSame( array( 'ama-portals/ama-portals.php' ), $data['report']['offers'], 'the other plugin still has its update in the report' );
+	}
+
+	/** P36c: a request that upgraded nothing leaves WordPress's lists alone. */
+	public function test_nothing_upgraded_rebuilds_nothing(): void {
+		$data = $this->run_batch( array( self::item( 'plugin', 'gravityforms/gravityforms.php', '9.9' ) ) );
+		$this->assertFalse( $data['ok'] );
+		$this->assertNotContains( 'wp_update_themes', $this->checks );
+		$this->assertCount( 0, $this->upgraders );
 	}
 
 	public function test_item_missing_from_the_list_refreshes_it_once(): void {
@@ -188,7 +235,7 @@ final class BatchUpdateTest extends UpdateSupport {
 				self::item( 'plugin', 'wp-rocket/wp-rocket.php', '3.19' ),
 			)
 		);
-		$this->assertSame( array( 'delete foundry_toolkit_release', 'delete update_plugins', 'wp_update_plugins' ), $this->checks, 'one refresh for the type, asking GitHub again too' );
+		$this->assertSame( array( 'delete foundry_toolkit_release', 'delete update_plugins', 'wp_update_plugins' ), array_slice( $this->checks, 0, 3 ), 'one refresh for the type, asking GitHub again too' );
 		$this->assertSame( array( true, true ), array_column( $data['items'], 'ok' ) );
 	}
 

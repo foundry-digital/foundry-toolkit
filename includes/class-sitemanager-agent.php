@@ -1210,6 +1210,7 @@ final class SiteManager_Agent {
 			} else {
 				$result = method_exists( $upgrader, 'upgrade' ) ? $upgrader->upgrade( $item ) : false;
 			}
+			self::rebuild_offers();
 			$messages    = self::skin_messages( $skin );
 			$now         = self::installed_version( $type, $item );
 			$reactivated = null !== $state ? self::restore_activation( $item, $state ) : false;
@@ -1438,6 +1439,21 @@ final class SiteManager_Agent {
 	}
 
 	/**
+	 * Rebuild WordPress's lists of plugin and theme updates after an upgrade
+	 * ran (P36c). The upgraders end by deleting them, and only wp-admin
+	 * rebuilds them straight away, so in this REST request the next report
+	 * would say every other pending update on the site was gone until the
+	 * site's own twice-daily check. A list that is still there and current
+	 * is left alone by WordPress itself.
+	 *
+	 * @return void
+	 */
+	private static function rebuild_offers() {
+		wp_update_plugins();
+		wp_update_themes();
+	}
+
+	/**
 	 * Ask WordPress for a fresh list of updates of one type, once, when an
 	 * item the app asked for is not on the list it has.
 	 *
@@ -1642,8 +1658,12 @@ final class SiteManager_Agent {
 				}
 			}
 
-			// 3. Caches once, then a fresh report.
+			// 3. Caches once, WordPress's update lists rebuilt (P36c), then a
+			// fresh report.
 			$caches = array() !== $updated ? self::clear_caches( $updated ) : array();
+			if ( array() !== array_filter( $run ) ) {
+				self::rebuild_offers();
+			}
 			ksort( $results );
 			$results = array_values( $results );
 			$report  = is_callable( self::$report_factory ) ? call_user_func( self::$report_factory ) : self::build_report();
