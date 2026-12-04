@@ -496,7 +496,7 @@ final class IntegrityTest extends UpdateSupport {
 		$this->put( '.user.ini', "memory_limit = 256M\nauto_prepend_file = '" . $this->site_root . ".hidden.php'\n" );
 		$this->put( '.htaccess', "php_value auto_prepend_file /var/elsewhere/x.php\n" );
 		Foundry_Toolkit_Integrity::$ini_prepend  = fn() => $this->site_root . 'wordfence-waf.php';
-		Foundry_Toolkit_Integrity::$admin_counts = fn() => array( 3, 2 );
+		Foundry_Toolkit_Integrity::$admin_counts = fn() => array( 3, 2, 1 );
 		Foundry_Toolkit_Integrity::$triggers     = fn() => array( 'wp_users' );
 
 		$p = Foundry_Toolkit_Integrity::run()['places'];
@@ -545,8 +545,9 @@ final class IntegrityTest extends UpdateSupport {
 		);
 		$this->assertSame(
 			array(
-				'stored' => 3,
-				'listed' => 2,
+				'stored'      => 3,
+				'listed'      => 2,
+				'wporg_email' => 1,
 			),
 			$p['administrators']
 		);
@@ -796,5 +797,47 @@ final class IntegrityTest extends UpdateSupport {
 			$this->assertSame( 'en_US', $out['locale'] );
 			$this->assertSame( array(), $out['modified'] );
 		}
+	}
+
+	/**
+	 * The listed count asks what the Users screen asks: malware that hides
+	 * its account there alone does it with users_list_table_query_args, which
+	 * a plain get_users() never runs. Whatever the filter returns, the count
+	 * is still of administrators, all of them, by ID.
+	 */
+	public function test_listed_administrators_are_counted_with_the_users_screen_query(): void {
+		Functions\when( 'apply_filters' )->alias(
+			static function ( string $hook, $args ) {
+				if ( 'users_list_table_query_args' !== $hook ) {
+					return $args;
+				}
+				return array(
+					'role'    => 'subscriber',
+					'number'  => 20,
+					'exclude' => array( 7 ),
+				);
+			}
+		);
+		$this->assertSame(
+			array(
+				'role'    => 'administrator',
+				'number'  => 1000,
+				'exclude' => array( 7 ),
+				'fields'  => 'ID',
+			),
+			Foundry_Toolkit_Integrity::admin_list_args()
+		);
+	}
+
+	public function test_listed_administrators_survive_a_filter_that_returns_nonsense(): void {
+		Functions\when( 'apply_filters' )->justReturn( 'not an array' );
+		$this->assertSame(
+			array(
+				'role'   => 'administrator',
+				'number' => 1000,
+				'fields' => 'ID',
+			),
+			Foundry_Toolkit_Integrity::admin_list_args()
+		);
 	}
 }

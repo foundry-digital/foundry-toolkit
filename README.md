@@ -3,7 +3,7 @@
 Foundry Digital's plugin for client WordPress sites. One plugin, two jobs:
 
 - **The Site Manager agent.** Answers Ed25519-signed requests from Site Manager (James's Mac app) with an inventory report, and applies WordPress's own updates when James clicks Update in Site Manager. It holds only the public key: it can check a signature, never make one.
-- **Hardening.** XML-RPC, comments, file editors, author enumeration, anonymous user endpoints, security headers, SSL for admin, emojis, oEmbed and feeds. Ported from Foundry Security Hardening 1.6.3, then the plugin lock, the admin lock and required 2FA. Each is unlocked per site with a `FOUNDRY_ALLOW_*` switch (below).
+- **Hardening.** XML-RPC, comments, file editors, author enumeration (the users sitemap included), anonymous user endpoints, security headers, SSL for admin, emojis, oEmbed and feeds. Ported from Foundry Security Hardening 1.6.3, then the plugin lock, the admin lock and required 2FA. Each is unlocked per site with a `FOUNDRY_ALLOW_*` switch (below).
 
 It replaces two must-use files, `foundry-sitemanager.php` and `foundry-hardening.php`. While either is still in `wp-content/mu-plugins/`, the toolkit leaves that job to it and shows a notice asking you to delete it.
 

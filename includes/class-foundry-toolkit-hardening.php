@@ -88,6 +88,7 @@ final class Foundry_Toolkit_Hardening {
 			self::comments();
 		}
 		add_action( 'init', array( __CLASS__, 'block_author_enumeration' ) );
+		add_filter( 'wp_sitemaps_add_provider', array( __CLASS__, 'drop_users_sitemap' ), 10, 2 );
 		add_filter( 'rest_endpoints', array( __CLASS__, 'hide_anon_rest_routes' ) );
 		add_action( 'init', array( __CLASS__, 'remove_emoji_and_oembed' ) );
 		if ( true !== FOUNDRY_ALLOW_FEEDS ) {
@@ -602,10 +603,11 @@ final class Foundry_Toolkit_Hardening {
 	}
 
 	/**
-	 * Section 5, action init: a numeric ?author= on a front-end page goes to
-	 * the home page. Never on admin, AJAX, cron, CLI or REST, so a plugin
-	 * route that takes an author argument keeps working. $_GET only: a stray
-	 * cookie called author must not redirect the whole site.
+	 * Section 5, action init: an ?author= that WordPress would read as a user
+	 * ID on a front-end page goes to the home page. Never on admin, AJAX,
+	 * cron, CLI or REST, so a plugin route that takes an author argument
+	 * keeps working. $_GET only: a stray cookie called author must not
+	 * redirect the whole site.
 	 *
 	 * @return void
 	 */
@@ -620,10 +622,36 @@ final class Foundry_Toolkit_Hardening {
 		if ( $is_rest ) {
 			return;
 		}
-		if ( isset( $_GET['author'] ) && is_numeric( $_GET['author'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput -- only tested for a number.
+		if ( isset( $_GET['author'] ) && self::is_author_enumeration( $_GET['author'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput -- only tested for a digit.
 			wp_safe_redirect( home_url( '/' ), 301 );
 			exit;
 		}
+	}
+
+	/**
+	 * Whether an ?author= value asks for an author by ID. WordPress strips
+	 * everything but digits, commas and hyphens before using it
+	 * (WP_Query::parse_query), so 1x, x1 and 1,2 all load author 1's archive,
+	 * whose body class names the login. is_numeric() let those through.
+	 * Any digit counts; an array is ignored by WordPress.
+	 *
+	 * @param mixed $value The raw ?author= value.
+	 * @return bool
+	 */
+	public static function is_author_enumeration( $value ) {
+		return is_scalar( $value ) && 1 === preg_match( '/[0-9]/', (string) $value );
+	}
+
+	/**
+	 * Filter wp_sitemaps_add_provider: no /wp-sitemap-users-1.xml, which
+	 * lists /author/<slug>/ for every author. The other sitemaps stay.
+	 *
+	 * @param mixed  $provider The sitemap provider.
+	 * @param string $name     Its name: posts, taxonomies or users.
+	 * @return mixed The provider, or false to leave it out.
+	 */
+	public static function drop_users_sitemap( $provider, $name ) {
+		return 'users' === $name ? false : $provider;
 	}
 
 	/**

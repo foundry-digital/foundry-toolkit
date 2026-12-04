@@ -166,7 +166,8 @@ final class Foundry_Toolkit_Integrity {
 	public static $local_package = null;
 
 	/**
-	 * Returns administrators stored and listed, array( int, int ); null means the database.
+	 * Returns administrators stored, listed and with a wordpress.org email,
+	 * array( int, int, int ); null means the database.
 	 *
 	 * @var callable|null
 	 */
@@ -727,8 +728,9 @@ final class Foundry_Toolkit_Integrity {
 			'copies'         => self::listed( $copies ),
 			'prepend'        => self::prepends(),
 			'administrators' => array(
-				'stored' => (int) $counts[0],
-				'listed' => (int) $counts[1],
+				'stored'      => (int) $counts[0],
+				'listed'      => (int) $counts[1],
+				'wporg_email' => (int) $counts[2],
 			),
 			'triggers'       => array_slice( $triggers, 0, self::MAX_PLACES ),
 			'truncated'      => $cut,
@@ -1169,30 +1171,57 @@ final class Foundry_Toolkit_Integrity {
 	}
 
 	/**
-	 * Administrators stored in the database, counted with SQL, and listed
-	 * by get_users(), which plugins and malware can filter.
+	 * Administrators stored in the database, counted with SQL; listed by the
+	 * Users screen's own query, which plugins and malware can filter; and
+	 * stored with an email ending in @wordpress.org, which WordPress.org
+	 * gives to nobody's site and malware uses to look official (1.22.0).
+	 * Counts only, never a login or an address (S6).
 	 *
-	 * @return array{0: int, 1: int}
+	 * @return array{0: int, 1: int, 2: int}
 	 */
 	private static function admin_counts() {
 		if ( is_callable( self::$admin_counts ) ) {
 			$c = (array) call_user_func( self::$admin_counts );
-			return array( (int) $c[0], (int) $c[1] );
+			return array( (int) $c[0], (int) $c[1], (int) ( $c[2] ?? 0 ) );
 		}
 		global $wpdb;
 		$stored = 0;
+		$wporg  = 0;
 		if ( $wpdb instanceof wpdb ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 			$stored = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i m JOIN %i u ON u.ID = m.user_id WHERE m.meta_key = %s AND m.meta_value LIKE %s', $wpdb->usermeta, $wpdb->users, $wpdb->get_blog_prefix() . 'capabilities', '%"administrator"%' ) );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wporg = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i m JOIN %i u ON u.ID = m.user_id WHERE m.meta_key = %s AND m.meta_value LIKE %s AND u.user_email LIKE %s', $wpdb->usermeta, $wpdb->users, $wpdb->get_blog_prefix() . 'capabilities', '%"administrator"%', '%@wordpress.org' ) );
 		}
-		$listed = get_users(
-			array(
-				'role'   => 'administrator',
-				'fields' => 'ID',
-				'number' => 1000,
-			)
+		/**
+		 * The three keys are always ours; a filter may add others.
+		 *
+		 * @var array{role: string, number: int, fields: string} $args
+		 */
+		$args   = self::admin_list_args();
+		$listed = get_users( $args );
+		return array( $stored, count( (array) $listed ), $wporg );
+	}
+
+	/**
+	 * The query for the listed administrators: the one the Users screen
+	 * runs, through its users_list_table_query_args filter, so an account
+	 * hidden from that screen alone is missing here too (1.22.0). A plain
+	 * get_users() only saw one hidden by pre_user_query. Whatever the
+	 * filter returns, the role, the count and the fields stay ours.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public static function admin_list_args() {
+		$ours = array(
+			'role'   => 'administrator',
+			'number' => 1000,
 		);
-		return array( $stored, count( (array) $listed ) );
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress's own filter, run as the Users screen runs it.
+		$args = apply_filters( 'users_list_table_query_args', $ours );
+
+		$ours['fields'] = 'ID';
+		return array_merge( is_array( $args ) ? $args : array(), $ours );
 	}
 
 	/**

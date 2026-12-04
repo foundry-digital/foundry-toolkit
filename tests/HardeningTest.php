@@ -287,4 +287,53 @@ final class HardeningTest extends TestCase {
 		$filters = $this->boot_and_record_filters();
 		$this->assertArrayNotHasKey( 'wp_enable_random_content_redirect', $filters );
 	}
+
+	/**
+	 * WordPress's own /wp-sitemap-users-1.xml lists /author/<slug>/ for every
+	 * author, and the slug is the login more often than not. Every other
+	 * sitemap (posts, pages, products, taxonomies) stays.
+	 */
+	public function test_users_sitemap_is_dropped_and_the_others_stay(): void {
+		$filters = $this->boot_and_record_filters();
+		$this->assertContains( array( 'Foundry_Toolkit_Hardening', 'drop_users_sitemap' ), $filters['wp_sitemaps_add_provider'] ?? array() );
+
+		$provider = new stdClass();
+		$this->assertFalse( Foundry_Toolkit_Hardening::drop_users_sitemap( $provider, 'users' ) );
+		$this->assertSame( $provider, Foundry_Toolkit_Hardening::drop_users_sitemap( $provider, 'posts' ) );
+		$this->assertSame( $provider, Foundry_Toolkit_Hardening::drop_users_sitemap( $provider, 'taxonomies' ) );
+	}
+
+	/**
+	 * WordPress strips everything but digits, commas and hyphens from
+	 * ?author= before using it, so 1x, x1 and 1,2 all load author 1's
+	 * archive, whose body class names the login. Anything with a digit in it
+	 * is enumeration; a value WordPress would ignore is not.
+	 *
+	 * @return array<string, array{0: mixed, 1: bool}>
+	 */
+	public function author_values(): array {
+		return array(
+			'a number'            => array( '1', true ),
+			'digits then letters' => array( '1x', true ),
+			'letters then digits' => array( 'x1', true ),
+			'a list'              => array( '1,2', true ),
+			'an exclusion'        => array( '-1', true ),
+			'padded'              => array( ' 7 ', true ),
+			'an integer'          => array( 3, true ),
+			'a name'              => array( 'jane', false ),
+			'empty'               => array( '', false ),
+			'only punctuation'    => array( ',-', false ),
+			'an array'            => array( array( '1' ), false ),
+			'absent'              => array( null, false ),
+		);
+	}
+
+	/**
+	 * @dataProvider author_values
+	 * @param mixed $value  The ?author= value.
+	 * @param bool  $blocks Whether it is enumeration.
+	 */
+	public function test_author_enumeration_is_anything_wordpress_reads_as_an_id( $value, bool $blocks ): void {
+		$this->assertSame( $blocks, Foundry_Toolkit_Hardening::is_author_enumeration( $value ) );
+	}
 }
