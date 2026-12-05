@@ -67,6 +67,7 @@ final class IntegrityTest extends UpdateSupport {
 			}
 		);
 		Functions\when( 'get_bloginfo' )->justReturn( '6.8.2' );
+		Functions\when( 'wp_parse_url' )->alias( fn( string $url, int $component = -1 ) => parse_url( $url, $component ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.parse_url_parse_url -- the stand-in for it.
 		Functions\when( 'get_locale' )->justReturn( 'en_AU' );
 
 		// Core: two files as shipped, the version file and a readme hardening removed.
@@ -119,6 +120,7 @@ final class IntegrityTest extends UpdateSupport {
 		Foundry_Toolkit_Integrity::$triggers         = fn() => array();
 		Foundry_Toolkit_Integrity::$mac_key          = 'test-key';
 		Foundry_Toolkit_Integrity::$local_package    = fn() => null;
+		Foundry_Toolkit_Integrity::$home_url         = 'https://www.example.test';
 	}
 
 	protected function tearDown(): void {
@@ -139,6 +141,7 @@ final class IntegrityTest extends UpdateSupport {
 		Foundry_Toolkit_Integrity::$triggers         = null;
 		Foundry_Toolkit_Integrity::$mac_key          = null;
 		Foundry_Toolkit_Integrity::$local_package    = null;
+		Foundry_Toolkit_Integrity::$home_url         = null;
 		$this->rm( rtrim( $this->site_root, '/' ) );
 		parent::tearDown();
 	}
@@ -556,6 +559,67 @@ final class IntegrityTest extends UpdateSupport {
 		$json = (string) json_encode( $p );
 		$this->assertStringNotContainsString( $this->site_root, $json, 'S14: no absolute path' );
 		$this->assertStringNotContainsString( 'hidden loader', $json, 'S14: no file contents' );
+	}
+
+	/**
+	 * 1.23.0 (P67): the other folders of wp-content are walked too, so the
+	 * wp-media-*.php that WP Rocket's beacon planted in wp-rocket-config
+	 * (CVE-2026-125812) is found. WP Rocket's settings file for this site,
+	 * WordPress's .l10n.php translations and empty index.php stubs are not
+	 * loose; the folders with checks of their own and WordPress's update
+	 * workspace are left out.
+	 */
+	public function test_places_walks_the_rest_of_wp_content(): void {
+		Foundry_Toolkit_Integrity::$clock = fn() => 0.0;
+		$this->installed                  = array();
+		$this->put( 'wp-content/wp-rocket-config/www.example.test.php', '<?php // settings' );
+		$this->put( 'wp-content/wp-rocket-config/wp-media-3f2a.php', '<?php // planted' );
+		$this->put( 'wp-content/wp-rocket-config/other.example.test.php', '<?php // not this site' );
+		$this->put( 'wp-content/cache/fonts/1/google-fonts/x.php', '<?php // planted' );
+		$this->put( 'wp-content/cache/index.php', '<?php // Silence is golden.' );
+		$this->put( 'wp-content/cache/min/1/app.js', 'js' );
+		$this->put( 'wp-content/languages/en_AU.l10n.php', '<?php return array();' );
+		$this->put( 'wp-content/languages/plugins/akismet-en_AU.l10n.php', '<?php return array();' );
+		$this->put( 'wp-content/languages/shell.php', '<?php // planted' );
+		$this->put( 'wp-content/languages/sub/deep.l10n.php', '<?php // not a translation folder' );
+		$this->put( 'wp-content/plugins/hello/hello.php', '<?php // a plugin' );
+		$this->put( 'wp-content/themes/twentyone/functions.php', '<?php // a theme' );
+		$this->put( 'wp-content/upgrade/hello/hello.php', '<?php // mid-update' );
+		$this->put( 'wp-content/upgrade-temp-backup/plugins/hello/hello.php', '<?php // rollback copy' );
+
+		$p = Foundry_Toolkit_Integrity::run()['places'];
+		$this->assertTrue( $p['complete'] );
+		$this->assertSame(
+			array(
+				'wp-content/cache/fonts/1/google-fonts/x.php',
+				'wp-content/languages/shell.php',
+				'wp-content/languages/sub/deep.l10n.php',
+				'wp-content/wp-rocket-config/other.example.test.php',
+				'wp-content/wp-rocket-config/wp-media-3f2a.php',
+			),
+			array_column( $p['loose'], 'file' )
+		);
+	}
+
+	/** 1.23.0: WP Rocket names a site in a folder for its host and path, dots for slashes. */
+	public function test_wp_rocket_settings_file_of_a_site_in_a_folder(): void {
+		Foundry_Toolkit_Integrity::$clock    = fn() => 0.0;
+		Foundry_Toolkit_Integrity::$home_url = 'https://Example.test/blog/';
+		$this->installed                     = array();
+		$this->put( 'wp-content/wp-rocket-config/example.test.blog.php', '<?php // settings' );
+		$this->put( 'wp-content/wp-rocket-config/example.test.php', '<?php // not this site' );
+		$p = Foundry_Toolkit_Integrity::run()['places'];
+		$this->assertSame( array( 'wp-content/wp-rocket-config/example.test.php' ), array_column( $p['loose'], 'file' ) );
+	}
+
+	/** 1.23.0: the walk of the rest of wp-content stops at its own limit and says so. */
+	public function test_wp_content_walk_stops_at_its_limit(): void {
+		for ( $i = 0; $i < 300; $i++ ) {
+			$this->put( sprintf( 'wp-content/cache/min/f%03d.js', $i ), 'x' );
+		}
+		$this->slow_clock();
+		$p = Foundry_Toolkit_Integrity::run()['places'];
+		$this->assertFalse( $p['complete'] );
 	}
 
 	/**

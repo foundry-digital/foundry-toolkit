@@ -68,6 +68,17 @@ final class Foundry_Toolkit_Integrity {
 	 */
 	public const UPLOADS_WALK_OPTION = 'sm_integrity_uploads_walk';
 
+	/** Seconds the walk of the rest of wp-content may take (P67, 1.23.0). */
+	public const CONTENT_BUDGET = 5.0;
+
+	/**
+	 * The folders of wp-content the walk of the rest leaves out (P67,
+	 * 1.23.0): plugins, themes, must-use plugins and uploads have checks of
+	 * their own, and upgrade and upgrade-temp-backup are WordPress's update
+	 * workspace, holding whole copies of a plugin while it updates.
+	 */
+	private const CONTENT_SKIPPED = array( 'plugins', 'themes', 'mu-plugins', 'uploads', 'upgrade', 'upgrade-temp-backup' );
+
 	/** Core files never checked: hardening often removes them, and none runs. */
 	private const CORE_IGNORED = array( 'readme.html', 'license.txt', 'wp-config-sample.php' );
 
@@ -78,6 +89,13 @@ final class Foundry_Toolkit_Integrity {
 	 * @var string|null
 	 */
 	public static $root = null;
+
+	/**
+	 * The site address, for tests; null means home_url().
+	 *
+	 * @var string|null
+	 */
+	public static $home_url = null;
 
 	/**
 	 * The plugins directory, for tests; null means WP_PLUGIN_DIR.
@@ -672,6 +690,13 @@ final class Foundry_Toolkit_Integrity {
 		if ( ! $walk['complete'] ) {
 			$complete = false;
 		}
+		// The rest of wp-content (1.23.0): WP Rocket's beacon planted
+		// wp-media-*.php in wp-rocket-config (CVE-2026-125812).
+		$rest  = self::walk_content( $content, $uploads );
+		$loose = array_merge( $loose, $rest['loose'] );
+		if ( ! $rest['complete'] ) {
+			$complete = false;
+		}
 
 		$dropin_list = array();
 		foreach ( $dropins as $name ) {
@@ -841,6 +866,72 @@ final class Foundry_Toolkit_Integrity {
 		}
 		$out['complete'] = $finished || is_array( $state['last'] );
 		return $out;
+	}
+
+	/**
+	 * PHP in the folders of wp-content that no other check covers (P67,
+	 * 1.23.0), for at most CONTENT_BUDGET seconds. Files at the top of
+	 * wp-content are left to places(), and the folders in CONTENT_SKIPPED,
+	 * the uploads, plugins and themes folders wherever they are, to their
+	 * own checks. Not listed: an empty index.php stub, WordPress's .l10n.php
+	 * translation files directly in languages, languages/plugins or
+	 * languages/themes, and WP Rocket's settings file for this site.
+	 *
+	 * @param string $content wp-content, without a trailing slash.
+	 * @param string $uploads The uploads folder, without a trailing slash, or "".
+	 * @return array{loose: string[], complete: bool}
+	 */
+	private static function walk_content( $content, $uploads ) {
+		$skip = self::CONTENT_SKIPPED;
+		foreach ( array( $uploads, self::plugin_root(), self::theme_root() ) as $dir ) {
+			$dir = rtrim( (string) $dir, '/' );
+			if ( '' !== $dir && 0 === strpos( $dir, $content . '/' ) ) {
+				$skip[] = substr( $dir, strlen( $content ) + 1 );
+			}
+		}
+		$rocket  = 'wp-rocket-config/' . self::rocket_config_name();
+		$out     = array(
+			'loose'    => array(),
+			'complete' => true,
+		);
+		$started = self::now();
+		$seen    = 0;
+		foreach ( self::sorted_walk( $content, '', array(), $skip ) as $rel => $path ) {
+			++$seen;
+			if ( 0 === $seen % 128 && self::now() - $started > self::CONTENT_BUDGET ) {
+				$out['complete'] = false;
+				break;
+			}
+			$rel  = (string) $rel;
+			$name = basename( $rel );
+			$dir  = dirname( $rel );
+			if ( '.' === $dir || ! self::runs_as_php( pathinfo( $name, PATHINFO_EXTENSION ) ) ) {
+				continue; // The top of wp-content is places()'s, and not PHP is nobody's.
+			}
+			if ( ( 'index.php' === $name && self::is_stub( $path ) ) || $rocket === $rel ) {
+				continue;
+			}
+			if ( in_array( $dir, array( 'languages', 'languages/plugins', 'languages/themes' ), true ) && '.l10n.php' === substr( $name, -9 ) ) {
+				continue;
+			}
+			$out['loose'][] = $path;
+		}
+		return $out;
+	}
+
+	/**
+	 * The name WP Rocket gives this site's settings file in
+	 * wp-rocket-config: the site address's host, lower case, then its path
+	 * with each slash as a dot, then .php (example.com.php, or
+	 * example.com.blog.php for a site in a folder).
+	 *
+	 * @return string
+	 */
+	private static function rocket_config_name() {
+		$url  = null !== self::$home_url ? self::$home_url : (string) home_url();
+		$host = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
+		$path = trim( (string) wp_parse_url( $url, PHP_URL_PATH ), '/' );
+		return $host . ( '' !== $path ? '.' . str_replace( '/', '.', $path ) : '' ) . '.php';
 	}
 
 	/**
