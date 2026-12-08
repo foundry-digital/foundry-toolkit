@@ -529,6 +529,6 @@ final class UpdateTest extends UpdateSupport {
 			}
 		);
 		SiteManager_Agent::register_routes();
-		$this->assertSame( array( '/report', '/integrity', '/integrity/files/(?P<kind>plugin|theme)/(?P<slug>[A-Za-z0-9._-]+)', '/update', '/check', '/caches' ), $routes, 'no /cache route since 1.0.4, no rollback route since 1.0.7; check since 1.3.2; /caches since 1.4.0; /integrity since 1.5.0; its file list since 1.10.0' );
+		$this->assertSame( array( '/report', '/integrity', '/integrity/files/(?P<kind>plugin|theme)/(?P<slug>[A-Za-z0-9._-]+)', '/update', '/check', '/caches', '/administrators', '/administrators/remove' ), $routes, 'no /cache route since 1.0.4, no rollback route since 1.0.7; check since 1.3.2; /caches since 1.4.0; /integrity since 1.5.0; its file list since 1.10.0; the administrators list and removal since 1.24.0' );
 	}
 }

@@ -226,6 +226,28 @@ final class SiteManager_Agent {
 				'permission_callback' => array( __CLASS__, 'permission' ),
 			)
 		);
+		// P69, P70 (1.24.0, ADR 0046): the administrator-level accounts, and
+		// removing the ones with no authenticator app. Registered like
+		// /update; the rules are Foundry_Toolkit_Administrators'.
+		require_once __DIR__ . '/class-foundry-toolkit-administrators.php';
+		register_rest_route(
+			self::NAMESPACE_V1,
+			'/administrators',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( 'Foundry_Toolkit_Administrators', 'list_route' ),
+				'permission_callback' => array( __CLASS__, 'permission' ),
+			)
+		);
+		register_rest_route(
+			self::NAMESPACE_V1,
+			'/administrators/remove',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( 'Foundry_Toolkit_Administrators', 'remove_route' ),
+				'permission_callback' => array( __CLASS__, 'permission' ),
+			)
+		);
 	}
 
 	/**
@@ -987,7 +1009,7 @@ final class SiteManager_Agent {
 	 * @param string $nonce The request nonce, stored as the lock value.
 	 * @return bool
 	 */
-	private static function take_lock( $nonce ) {
+	public static function take_lock( $nonce ) {
 		if ( false !== get_transient( self::LOCK_TRANSIENT ) ) {
 			return false;
 		}

@@ -149,8 +149,30 @@ final class Foundry_Toolkit_Two_Factor {
 			// A site that filters TOTP out could never release anyone.
 			return false;
 		}
+		return ! self::has_authenticator( $user );
+	}
+
+	/**
+	 * Whether an account has an authenticator app set up: the plugin's TOTP
+	 * enabled and a key saved. The one test for it: the wizard holds a
+	 * privileged account until this is true, and Site Manager's
+	 * administrators list and removal read it (P69, P70). Email codes alone
+	 * are false, and so is everyone when the Two Factor plugin is inactive
+	 * or a site has filtered TOTP out.
+	 *
+	 * @param WP_User $user The user.
+	 * @return bool
+	 */
+	public static function has_authenticator( $user ) {
+		if ( ! class_exists( 'Two_Factor_Core' ) || ! $user instanceof WP_User || $user->ID <= 0 ) {
+			return false;
+		}
+		$supported = Two_Factor_Core::get_supported_providers_for_user( $user );
+		if ( ! isset( $supported[ self::TOTP ] ) ) {
+			return false;
+		}
 		$enabled = Two_Factor_Core::get_enabled_providers_for_user( $user );
-		return ! ( in_array( self::TOTP, $enabled, true ) && $supported[ self::TOTP ]->is_available_for_user( $user ) );
+		return in_array( self::TOTP, $enabled, true ) && $supported[ self::TOTP ]->is_available_for_user( $user );
 	}
 
 	/**

@@ -177,6 +177,10 @@ class WP_User {
 	public $user_email;
 	/** @var string */
 	public $user_pass = '';
+	/** @var string */
+	public $display_name = '';
+	/** @var string As WordPress stores it: UTC, Y-m-d H:i:s. */
+	public $user_registered = '';
 	/** @var string[] */
 	public $roles;
 
@@ -288,6 +292,10 @@ class wpdb {
 	public $vars = array();
 	/** @var array<string, array<int, mixed>> */
 	public $cols = array();
+	/** @var string */
+	public $posts = 'wp_posts';
+	/** @var array<string, array<int, object>> */
+	public $results = array();
 	/** @var string[] */
 	public $queries = array();
 
@@ -296,6 +304,10 @@ class wpdb {
 	 * @param mixed  ...$args Args.
 	 */
 	public function prepare( string $query, ...$args ): string {
+		// As WordPress does: the values may come as one array.
+		if ( 1 === count( $args ) && is_array( $args[0] ) ) {
+			$args = $args[0];
+		}
 		$i = 0;
 		return (string) preg_replace_callback(
 			'/%[sdi]/',
@@ -327,6 +339,17 @@ class wpdb {
 			}
 		}
 		return null;
+	}
+
+	/** @return array<int, object> */
+	public function get_results( string $query ): array {
+		$this->queries[] = $query;
+		foreach ( $this->results as $needle => $value ) {
+			if ( false !== strpos( $query, $needle ) ) {
+				return $value;
+			}
+		}
+		return array();
 	}
 
 	/** @return array<int, mixed> */
@@ -447,3 +470,4 @@ require __DIR__ . '/../includes/class-foundry-toolkit-updater.php';
 require __DIR__ . '/../includes/class-sitemanager-agent.php';
 require __DIR__ . '/../includes/class-foundry-toolkit-hardening.php';
 require __DIR__ . '/../includes/class-foundry-toolkit-two-factor.php';
+require __DIR__ . '/../includes/class-foundry-toolkit-administrators.php';
